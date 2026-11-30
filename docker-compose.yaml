@@ -12,7 +12,7 @@ services:
       - CLAUDE_CODE_IDE_HOST_OVERRIDE=host.docker.internal
     working_dir: ${PWD}
     volumes:
-      - ${PWD}:${PWD}
+      # ${PWD} is mounted by claude-docker.sh, so it can skip excluded dirs.
       - ~/.claude:/home/node/.claude
       # Read-only so startup stale-lock cleanup can't delete host IDE locks:
       # their PIDs are invisible in the container's PID namespace, so Claude

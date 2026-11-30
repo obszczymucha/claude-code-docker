@@ -11,6 +11,8 @@ DOCKER_COMPOSE_FILE="$CLAUDE_CODE_DOCKER_DIR/docker-compose.yaml"
 # is mounted read-write, so a file in the project could be edited by the
 # container to add mounts to the next one.
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/claude-code-docker/config.json"
+# Dirs that must never be mounted, one per line, exact match ($VARS expand).
+EXCLUDES_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/claude-code-docker/excludes"
 
 is_git_bare_repo_worktree() {
   if [[ "$(git config --get core.bare)" == "true" ]]; then
@@ -125,8 +127,30 @@ add_extra_mounts() {
   done
 }
 
+# Succeeds if host path $1 is exactly an excluded dir.
+# ponytail: exact match only; add a subtree marker (e.g. trailing /**) if needed.
+is_excluded() {
+  [[ -f "$EXCLUDES_FILE" ]] || return 1
+  local line p
+  p=$(realpath -m "$1")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$(realpath -m "$(envsubst <<<"$line")")" == "$p" ]] && return 0
+  done < "$EXCLUDES_FILE"
+  return 1
+}
+
+# Drops excluded dirs from the caller's `mounts` array (bash dynamic scoping).
+drop_excluded_mounts() {
+  local kept=() m
+  for m in "${mounts[@]}"; do
+    is_excluded "${m%%:*}" || kept+=("$m")
+  done
+  mounts=("${kept[@]}")
+}
+
 main() {
-  local mounts=()
+  local mounts=("$PWD:$PWD")
   local hosts=()
 
   if should_mount_git_bare_repo_parent_dir; then
@@ -148,6 +172,7 @@ main() {
 
   add_extra_mounts < <(config_entries "$key" mounts)
   add_extra_hosts < <(config_entries "$key" hosts)
+  drop_excluded_mounts
 
   if [[ ${#mounts[@]} -gt 0 || ${#hosts[@]} -gt 0 ]]; then
     local override_file
