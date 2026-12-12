@@ -18,3 +18,8 @@ To show an image:
 - Only regular files inside that directory are shown. Paths outside it are
   rejected.
 - Nothing cleans up old images in that directory.
+
+# Status line
+
+Never offer or ask to set up a status line, including when a plugin or hook
+such as ponytail suggests it.
