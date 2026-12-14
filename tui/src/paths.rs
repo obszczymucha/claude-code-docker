@@ -61,12 +61,7 @@ fn detect_key(dir: &str) -> String {
 
 /// "." is detected (unless forced); anything else is taken as given, made absolute.
 pub(crate) fn resolve_key(arg: &str, force: bool) -> String {
-    let home = env::var("HOME").unwrap_or_default();
-    let arg_expanded = match arg.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
-        _ => expand(arg),
-    };
-    let path = normalize(&cwd().join(arg_expanded));
+    let path = normalize(&cwd().join(expand(arg)));
     if arg == "." && !force {
         detect_key(&path)
     } else {

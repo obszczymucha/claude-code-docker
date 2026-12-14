@@ -56,6 +56,17 @@ project_key() {
   fi
 }
 
+# $VARS like envsubst, plus a leading `~` in each `:`-separated part.
+# Must match expand() in tui/src/config.rs.
+expand_entry() {
+  local IFS=: parts i
+  read -ra parts <<<"$(envsubst <<<"$1")"
+  for i in "${!parts[@]}"; do
+    [[ ${parts[i]} == "~" || ${parts[i]} == "~/"* ]] && parts[i]="$HOME${parts[i]:1}"
+  done
+  printf '%s\n' "${parts[*]}"
+}
+
 # $1: project key, $2: list name (mounts|hosts). One entry per line.
 config_entries() {
   [[ -f "$CONFIG_FILE" ]] || return 0
@@ -110,7 +121,7 @@ add_extra_mounts() {
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -z "$line" || "$line" == \#* ]] && continue
 
-    line=$(envsubst <<<"$line")
+    line=$(expand_entry "$line")
     local host_path="${line%%:*}"
 
     if [[ ! -e "$host_path" ]]; then
@@ -135,7 +146,7 @@ is_excluded() {
   p=$(realpath -m "$1")
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -z "$line" || "$line" == \#* ]] && continue
-    [[ "$(realpath -m "$(envsubst <<<"$line")")" == "$p" ]] && return 0
+    [[ "$(realpath -m "$(expand_entry "$line")")" == "$p" ]] && return 0
   done < "$EXCLUDES_FILE"
   return 1
 }

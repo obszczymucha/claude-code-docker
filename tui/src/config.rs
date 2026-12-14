@@ -58,8 +58,9 @@ pub(crate) fn save(path: &Path, cfg: &Config) -> io::Result<()> {
     fs::rename(tmp, path)
 }
 
-/// `$VAR` / `${VAR}` like envsubst (unset = empty). Only for checks and display:
-/// the config keeps the unexpanded text and claude-docker.sh expands it.
+/// `$VAR` / `${VAR}` like envsubst (unset = empty), plus a leading `~` in each
+/// `:`-separated part. Only for checks and display: the config keeps the
+/// unexpanded text and claude-docker.sh expands it (expand_entry, keep in step).
 pub(crate) fn expand(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -85,7 +86,15 @@ pub(crate) fn expand(s: &str) -> String {
         }
         rest = tail;
     }
-    out + rest
+    out.push_str(rest);
+    let home = env::var("HOME").unwrap_or_default();
+    out.split(':')
+        .map(|p| match p.strip_prefix('~') {
+            Some(r) if r.is_empty() || r.starts_with('/') => format!("{home}{r}"),
+            _ => p.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(":")
 }
 
 pub(crate) fn validate(list: usize, s: &str) -> Result<(), &'static str> {
@@ -122,6 +131,9 @@ mod tests {
         // SAFETY: single test, no other threads read the env.
         unsafe { env::set_var("CDC_T", "/x") };
         assert_eq!(expand("$CDC_T/a:${CDC_T}b:$:${CDC_UNSET}z"), "/x/a:/xb:$:z");
+        let home = env::var("HOME").unwrap_or_default();
+        assert_eq!(expand("~/.d:~:~x:/a~"), format!("{home}/.d:{home}:~x:/a~"));
+        assert!(validate(0, "~/.d:~/.d:ro").is_ok());
         assert!(validate(0, "$CDC_T/a:/a:ro").is_ok());
         assert!(validate(0, "/a:rel").is_err());
         assert!(validate(0, "/a").is_err());
