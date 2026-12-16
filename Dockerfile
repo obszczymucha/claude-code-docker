@@ -21,7 +21,6 @@ RUN pacman -Syu --noconfirm --needed \
     npm \
     clang \
     make \
-    odin \
     godot \
     blender \
     libx11 libxrandr libxinerama libxcursor libxi \
@@ -37,7 +36,23 @@ RUN pacman -Syu --noconfirm --needed \
  && echo 'node ALL=(root) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/node-pacman \
  && chmod 440 /etc/sudoers.d/node-pacman \
  && printf '#!/bin/sh\nexec sudo /usr/bin/pacman "$@"\n' > /usr/local/bin/pacman \
- && chmod +x /usr/local/bin/pacman \
+ && chmod +x /usr/local/bin/pacman
+
+# Odin: upstream release, since Arch's package lags behind on Android support.
+# The tarball lacks the Linux stb/miniaudio/cgltf libs, so build them here.
+# ponytail: x86_64 only, like the Android SDK below. vendor:raylib works, but
+# raygui isn't shipped for Linux; build libraygui if something needs it.
+ARG ODIN_VERSION=dev-2026-12
+ARG ODIN_SHA256=ba6a84b22abf05827792352b859a573ddca5c25c7fd1743ca9194609b11fec01
+RUN curl -fsSLo /tmp/odin.tgz "https://github.com/odin-lang/Odin/releases/download/${ODIN_VERSION}/odin-linux-amd64-${ODIN_VERSION}.tar.gz" \
+ && echo "${ODIN_SHA256}  /tmp/odin.tgz" | sha256sum -c - \
+ && mkdir /opt/odin \
+ && tar -xzf /tmp/odin.tgz --no-same-owner --strip-components=1 -C /opt/odin \
+ && rm /tmp/odin.tgz \
+ && sh /opt/odin/vendor/stb/src/build_stb.sh \
+ && sh /opt/odin/vendor/miniaudio/src/build_miniaudio.sh \
+ && sh /opt/odin/vendor/cgltf/src/build_cgltf.sh \
+ && ln -s /opt/odin/odin /usr/local/bin/odin \
  && odin version
 
 # lua-language-server: prebuilt release tarball extracts flat, so give it its
@@ -64,9 +79,13 @@ RUN case "$(uname -m)" in \
 # ponytail: Google ships SDK build-tools for x86_64 only; arm64 hosts won't build APKs.
 ARG GRADLE_VERSION=8.14.3
 ARG ANDROID_CMDLINE_TOOLS=13114758
+# The NDK Odin's Android bindings are generated from; bump together with Odin.
+ARG ANDROID_NDK_VERSION=30.0.16248370
 # JAVA_HOME explicit: archlinux-java's /usr/lib/jvm/default link isn't set up in the image.
 ENV ANDROID_HOME=/opt/android-sdk \
-    JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk \
+    ODIN_ANDROID_SDK=/opt/android-sdk \
+    ODIN_ANDROID_NDK=/opt/android-sdk/ndk/${ANDROID_NDK_VERSION}
 ENV PATH=$JAVA_HOME/bin:/opt/gradle/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
 RUN curl -fsSLo /tmp/gradle.zip "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
  && unzip -q /tmp/gradle.zip -d /opt \
@@ -77,7 +96,8 @@ RUN curl -fsSLo /tmp/gradle.zip "https://services.gradle.org/distributions/gradl
  && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
  && rm /tmp/gradle.zip /tmp/cmdline-tools.zip \
  && yes | sdkmanager --licenses >/dev/null \
- && sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
+ && sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}" \
+ && test -d "$ODIN_ANDROID_NDK" \
  && chown -R node:node "$ANDROID_HOME" \
  && java -version && javac -version && gradle --version && adb version
 
@@ -102,6 +122,14 @@ ENV LIBGL_ALWAYS_SOFTWARE=1 \
     MESA_GL_VERSION_OVERRIDE=4.6
 
 USER node
+# Debug signing key for `odin bundle android`. The android-home volume is seeded
+# from this, so rebuilding the image doesn't change the key.
+RUN mkdir /home/node/.android \
+ && keytool -genkeypair -keystore /home/node/.android/debug.keystore \
+      -storepass android -keypass android -alias androiddebugkey \
+      -dname "CN=Android Debug,O=Android,C=US" \
+      -keyalg RSA -keysize 2048 -validity 10000
+
 RUN curl -fsSL https://claude.ai/install.sh | bash \
  && /home/node/.local/bin/claude update \
  && /home/node/.local/bin/claude --version

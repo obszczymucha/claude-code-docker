@@ -41,8 +41,12 @@ services:
       - claude-cli-versions:/home/node/.local/share/claude
       # Crate downloads, so each `run --rm` doesn't refetch from crates.io.
       - cargo-registry:/home/node/.cargo/registry
+      # Debug keystore and adb key: a new keystore means uninstalling apps
+      # before reinstalling, a new adb key means re-authorizing the phone.
+      - android-home:/home/node/.android
 
 volumes:
   claude-cli-bin:
   claude-cli-versions:
   cargo-registry:
+  android-home:
